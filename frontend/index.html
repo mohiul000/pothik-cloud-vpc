@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pothik - Real time City waterlogging monitoring with AI</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { display: flex; flex-direction: column; min-height: 100vh; background: #0f172a; color: #f8fafc; }
+    header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+      padding: 12px 20px; background: #1e293b; border-bottom: 1px solid #334155;
+    }
+    header h1 { font-size: 1.15rem; font-weight: 700; color: #38bdf8; }
+    header span { font-size: 0.82rem; color: #94a3b8; }
+    .main { display: flex; flex: 1; min-height: calc(100vh - 54px); }
+    .sidebar {
+      width: 395px; background: #1e293b; border-right: 1px solid #334155;
+      padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+    }
+    .card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 14px;
+    }
+    .card h2 { font-size: 0.95rem; margin-bottom: 8px; color: #7dd3fc; }
+    label { display: block; font-size: 0.78rem; color: #cbd5e1; margin-top: 8px; margin-bottom: 4px; }
+    input, button {
+      width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #475569;
+      background: #1e293b; color: #f8fafc; font-size: 0.85rem;
+    }
+    button {
+      margin-top: 10px; background: #2563eb; border: none; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button.gps-btn { background: #0f766e; margin-top: 8px; }
+    button.gps-btn:hover { background: #0d9488; }
+    button.secondary { background: #0284c7; margin-top: 10px; }
+    button.secondary:hover { background: #0369a1; }
+    .row { display: flex; gap: 8px; }
+    .row > div { flex: 1; }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; margin-top: 6px; }
+    .swatch {
+      width: 18px; height: 12px; border-radius: 3px; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 0.75rem;
+    }
+    .swatch-dry { background: #ffffff; border: 1px solid #94a3b8; }
+    .swatch-wet { background: transparent; width: auto; height: auto; font-size: 0.95rem; }
+    .swatch-ankle { background: #eab308; }
+    .swatch-high { background: #1e3a8a; border: 1px solid #60a5fa; }
+    .map-pane {
+      flex: 1; position: relative; min-height: 480px; background: #0b1324;
+      display: flex; flex-direction: column;
+    }
+    .map-topbar {
+      padding: 8px 14px; background: #132038; border-bottom: 1px solid #293b5c;
+      font-size: 0.8rem; color: #bae6fd; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      z-index: 500;
+    }
+    #leafletMap { flex: 1; width: 100%; height: 100%; z-index: 1; }
+    .rain-marker-icon {
+      font-size: 24px; line-height: 24px; text-align: center;
+      filter: drop-shadow(0 1px 3px rgba(0,0,0,0.8));
+    }
+    .dry-marker-icon {
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #ffffff; border: 2px solid #0f172a;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+    }
+    .status { font-size: 0.8rem; margin-top: 8px; color: #38bdf8; min-height: 18px; word-break: break-word; }
+    .cctv-item {
+      background: #1e293b; padding: 8px; border-radius: 6px; margin-top: 8px; font-size: 0.8rem;
+      border: 1px solid #334155;
+    }
+    @media (max-width: 860px) {
+      .main { flex-direction: column; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid #334155; }
+      .map-pane { height: 460px; flex: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Pothik - Real time City waterlogging monitoring with AI</h1>
+    <span>Live Commuter Road Status & CCTV Map</span>
+  </header>
+ 
+  <div class="main">
+    <aside class="sidebar">
+      <div class="card">
+        <h2>Road & Water Status Legend</h2>
+        <div class="legend-item">
+          <span class="swatch swatch-dry"></span> Dry Road — Normal map view / white marker
+        </div>
+        <div class="legend-item">
+          <span class="swatch swatch-wet">🌧️</span> Wet Surface — Rainy icon only
+        </div>
+        <div class="legend-item">
+          <span class="swatch swatch-ankle"></span> Ankle-Deep Water — Yellow alert
+        </div>
+        <div class="legend-item">
+          <span class="swatch swatch-high"></span> Wheel / High Water — Deep blue alert
+        </div>
+        <p style="font-size:0.74rem; color:#94a3b8; margin-top:8px;">
+          Allow GPS, click on the map, or enter coordinates manually to help other commuters avoid waterlogged roads.
+        </p>
+      </div>
+ 
+      <div class="card">
+        <h2>1. Share Road Update for Commuters</h2>
+        <form id="uploadForm">
+          <label for="roadName">Road / Area Name</label>
+          <input type="text" id="roadName" placeholder="e.g., Bashundhara Block B / Mirpur 10" required />
+ 
+          <button type="button" class="gps-btn" id="gpsUploadBtn">Use My Current GPS Location</button>
+ 
+          <div class="row">
+            <div>
+              <label for="lat">Latitude</label>
+              <input type="number" step="any" id="lat" value="23.8151" required />
+            </div>
+            <div>
+              <label for="lng">Longitude</label>
+              <input type="number" step="any" id="lng" value="90.4255" required />
+            </div>
+          </div>
+ 
+          <label for="photoFile">Road Photo (JPG / PNG)</label>
+          <input type="file" id="photoFile" accept="image/*" required />
+ 
+          <button type="submit" id="analyzeBtn">Share Road Status & Alert Commuters</button>
+        </form>
+        <div class="status" id="uploadStatus">Ready to help fellow commuters.</div>
+      </div>
+ 
+      <div class="card">
+        <h2>2. Connect External CCTV Stream</h2>
+        <form id="cctvForm">
+          <label for="camName">Camera Label</label>
+          <input type="text" id="camName" placeholder="e.g., Progoti Sarani Cam-01" required />
+ 
+          <label for="streamUrl">Stream / Video URL (RTSP / HTTP / MP4)</label>
+          <input type="text" id="streamUrl" placeholder="rtsp://... or http://.../video.mp4" required />
+ 
+          <label for="camRoad">Road Name</label>
+          <input type="text" id="camRoad" placeholder="e.g., Progoti Sarani" required />
+ 
+          <button type="button" class="gps-btn" id="gpsCctvBtn">Use Current GPS for Camera</button>
+ 
+          <div class="row">
+            <div>
+              <label for="camLat">Latitude</label>
+              <input type="number" step="any" id="camLat" value="23.8135" required />
+            </div>
+            <div>
+              <label for="camLng">Longitude</label>
+              <input type="number" step="any" id="camLng" value="90.4240" required />
+            </div>
+          </div>
+ 
+          <button type="submit" class="secondary" id="registerCctvBtn">Register CCTV Feed</button>
+        </form>
+        <div class="status" id="cctvStatus">Ready.</div>
+        <div id="cctvList"></div>
+      </div>
+    </aside>
+ 
+    <main class="map-pane">
+      <div class="map-topbar">
+        <span id="mapCoordInfo">Selected Location: 23.8151, 90.4255</span>
+        <span id="mapModeInfo">Map: MapTiler + Leaflet</span>
+      </div>
+      <div id="leafletMap"></div>
+    </main>
+  </div>
+ 
+  <script>
+    const MAPTILER_KEY = "T6hlZuOxVtNJsBP2BVP4";
+    const MAPTILER_URL = `https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`;
+ 
+    let leafletMap = null;
+    let leafletOverlay = null;
+    let leafletPin = null;
+    let currentMapData = { active_zones: [], road_segments: [] };
+ 
+    function normalizeLevel(zone) {
+      const lvl = Number(zone.level);
+      if (!Number.isNaN(lvl)) return lvl;
+      const txt = String(zone.label || "").toLowerCase();
+      if (txt.includes("high") || txt.includes("wheel") || txt.includes("3")) return 3;
+      if (txt.includes("ankle") || txt.includes("2")) return 2;
+      if (txt.includes("wet") || txt.includes("1")) return 1;
+      return 0;
+    }
+ 
+    function getStyleForLevel(level) {
+      if (level === 0) return { mode: "dry", color: "#ffffff", labelText: "Dry Road" };
+      if (level === 1) return { mode: "wet", color: "#38bdf8", labelText: "Wet Surface" };
+      if (level === 2) return { mode: "ankle", color: "#eab308", labelText: "Ankle-Deep Water" };
+      return { mode: "high", color: "#1e3a8a", labelText: "Wheel / High Water" };
+    }
+ 
+    function renderLeaflet() {
+      if (!leafletMap || !leafletOverlay) return;
+      leafletOverlay.clearLayers();
+ 
+      (currentMapData.active_zones || []).forEach((z) => {
+        const lvl = normalizeLevel(z);
+        const st = getStyleForLevel(lvl);
+        const popupHtml =
+          `<b>${z.road_name}</b><br/>` +
+          `Condition: <b>${st.labelText}</b> (${(Number(z.confidence || 0) * 100).toFixed(1)}%)<br/>` +
+          `Source: ${String(z.source || "phone").toUpperCase()}`;
+ 
+        if (st.mode === "dry") {
+          const icon = L.divIcon({
+            className: "",
+            html: `<div class="dry-marker-icon" title="Dry Road"></div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7],
+          });
+          L.marker([z.lat, z.lng], { icon }).bindPopup(popupHtml).addTo(leafletOverlay);
+        } else if (st.mode === "wet") {
+          const icon = L.divIcon({
+            className: "",
+            html: `<div class="rain-marker-icon" title="Wet Surface">🌧️</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+          });
+          L.marker([z.lat, z.lng], { icon }).bindPopup(popupHtml).addTo(leafletOverlay);
+        } else {
+          L.circle([z.lat, z.lng], {
+            radius: 150,
+            color: st.color,
+            fillColor: st.color,
+            fillOpacity: 0.55,
+            weight: 2.5,
+          })
+            .bindPopup(popupHtml)
+            .addTo(leafletOverlay);
+        }
+      });
+    }
+ 
+    function initLeaflet() {
+      leafletMap = L.map("leafletMap").setView([23.8103, 90.4125], 13);
+      const tiles = L.tileLayer(MAPTILER_URL, {
+        attribution: "&copy; MapTiler &copy; OpenStreetMap contributors",
+        tileSize: 512,
+        zoomOffset: -1,
+        maxZoom: 20,
+      });
+ 
+      tiles.on("tileerror", () => {
+        document.getElementById("mapModeInfo").textContent = "Map: Tile load check (verify internet/key)";
+      });
+      tiles.on("tileload", () => {
+        document.getElementById("mapModeInfo").textContent = "Map: MapTiler Live Map Active";
+      });
+ 
+      tiles.addTo(leafletMap);
+      leafletOverlay = L.layerGroup().addTo(leafletMap);
+      leafletMap.on("click", (e) => {
+        setCoordinates(e.latlng.lat, e.latlng.lng, "Map Click");
+      });
+    }
+ 
+    function setCoordinates(latVal, lngVal, labelText = "Selected Location") {
+      const numLat = Number(latVal);
+      const numLng = Number(lngVal);
+      if (Number.isNaN(numLat) || Number.isNaN(numLng)) return;
+ 
+      const lat = numLat.toFixed(5);
+      const lng = numLng.toFixed(5);
+ 
+      document.getElementById("lat").value = lat;
+      document.getElementById("lng").value = lng;
+      document.getElementById("camLat").value = lat;
+      document.getElementById("camLng").value = lng;
+      document.getElementById("mapCoordInfo").textContent =
+        `Selected Location (${labelText}): ${lat}, ${lng}`;
+ 
+      if (leafletMap) {
+        if (leafletPin) leafletMap.removeLayer(leafletPin);
+        leafletPin = L.circleMarker([parseFloat(lat), parseFloat(lng)], {
+          radius: 7,
+          color: "#0284c7",
+          fillColor: "#38bdf8",
+          fillOpacity: 0.9,
+        })
+          .addTo(leafletMap)
+          .bindPopup(`${labelText}: ${lat}, ${lng}`)
+          .openPopup();
+        leafletMap.setView([parseFloat(lat), parseFloat(lng)], Math.max(leafletMap.getZoom(), 14));
+      }
+    }
+ 
+    function requestUserLocation(statusElementId) {
+      const statusEl = document.getElementById(statusElementId);
+      if (!navigator.geolocation) {
+        statusEl.textContent = "Geolocation not supported. Click map or type lat/lng manually.";
+        return;
+      }
+      statusEl.textContent = "Requesting GPS permission...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setCoordinates(pos.coords.latitude, pos.coords.longitude, "GPS");
+          statusEl.textContent = `GPS set: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        },
+        (err) => {
+          statusEl.textContent = `GPS notice: ${err.message}. Click map or enter lat/lng manually.`;
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+ 
+    async function refreshMapData() {
+      try {
+        const res = await fetch("/api/map-data");
+        if (!res.ok) return;
+        currentMapData = await res.json();
+        renderLeaflet();
+      } catch (err) {
+        console.error("Failed to fetch map data:", err);
+      }
+    }
+ 
+    async function loadCctvSources() {
+      try {
+        const res = await fetch("/api/cctv/sources");
+        if (!res.ok) return;
+        const data = await res.json();
+        const container = document.getElementById("cctvList");
+        container.innerHTML = "";
+        (data.sources || []).forEach((cam) => {
+          const div = document.createElement("div");
+          div.className = "cctv-item";
+          div.innerHTML = `
+            <b>${cam.name}</b> — ${cam.road_name}<br/>
+            <span style="color:#94a3b8; word-break:break-all;">${cam.stream_url}</span>
+            <button type="button" data-cam-id="${cam.id}" class="poll-cam-btn" style="margin-top:6px; padding:5px;">
+              Extract Frame & Share Status
+            </button>
+          `;
+          container.appendChild(div);
+        });
+ 
+        document.querySelectorAll(".poll-cam-btn").forEach((btn) => {
+          btn.addEventListener("click", () => pollCamera(btn.getAttribute("data-cam-id")));
+        });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+ 
+    async function pollCamera(id) {
+      const statusEl = document.getElementById("cctvStatus");
+      statusEl.textContent = "Extracting CCTV frame & updating road status...";
+      try {
+        const res = await fetch(`/api/cctv/poll/${id}`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "CCTV frame extraction failed");
+        statusEl.textContent = `Shared: ${data.report.label} (${(data.report.confidence * 100).toFixed(1)}%)`;
+        await refreshMapData();
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      }
+    }
+ 
+    document.getElementById("gpsUploadBtn").addEventListener("click", () => {
+      requestUserLocation("uploadStatus");
+    });
+ 
+    document.getElementById("gpsCctvBtn").addEventListener("click", () => {
+      requestUserLocation("cctvStatus");
+    });
+ 
+    document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const statusEl = document.getElementById("uploadStatus");
+      const fileInput = document.getElementById("photoFile");
+      if (!fileInput.files || fileInput.files.length === 0) {
+        statusEl.textContent = "Please choose a road photo first.";
+        return;
+      }
+ 
+      statusEl.textContent = "Checking road condition & alerting commuters...";
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+      formData.append("lat", document.getElementById("lat").value);
+      formData.append("lng", document.getElementById("lng").value);
+      formData.append("road_name", document.getElementById("roadName").value);
+      formData.append("source", "phone");
+ 
+      try {
+        const res = await fetch("/api/predict", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to share road status");
+        statusEl.textContent = `Shared with commuters: ${data.report.label} (${(data.report.confidence * 100).toFixed(1)}%)`;
+        await refreshMapData();
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      }
+    });
+ 
+    document.getElementById("cctvForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const statusEl = document.getElementById("cctvStatus");
+      statusEl.textContent = "Registering CCTV source...";
+ 
+      const payload = {
+        name: document.getElementById("camName").value,
+        stream_url: document.getElementById("streamUrl").value,
+        road_name: document.getElementById("camRoad").value,
+        lat: parseFloat(document.getElementById("camLat").value),
+        lng: parseFloat(document.getElementById("camLng").value),
+      };
+ 
+      try {
+        const res = await fetch("/api/cctv/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Registration failed");
+        statusEl.textContent = "CCTV registered! Click 'Extract Frame & Share Status' below.";
+        await loadCctvSources();
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      }
+    });
+ 
+    initLeaflet();
+    refreshMapData();
+    loadCctvSources();
+    setInterval(refreshMapData, 10000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pothik_backend_private
+    environment:
+      MODEL_PATH: /app/best.pt
+      DATA_DIR: /app/storage_local
+      S3_BUCKET: pothik-bucket
+      S3_REGION: us-east-1
+    volumes:
+      - ./best.pt:/app/best.pt:ro
+      - backend_storage:/app/storage_local
+    networks:
+      - private_net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: pothik_frontend_public
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    networks:
+      - public_net
+      - private_net
+    restart: unless-stopped
+
+networks:
+  public_net:
+    driver: bridge
+  private_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  backend_storage:
